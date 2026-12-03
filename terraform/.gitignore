@@ -1,0 +1,9 @@
+# Terraform local state, cache and variable files. The example tfvars is kept.
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+crash.*.log
