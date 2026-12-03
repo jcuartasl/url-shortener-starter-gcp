@@ -11,12 +11,12 @@ variable "region" {
 
 variable "backend_image" {
   type        = string
-  description = "Full container image reference for the backend service (built and pushed later)."
+  description = "Full Artifact Registry image path for the backend, e.g. REGION-docker.pkg.dev/PROJECT/url-shortener/backend:TAG. Build and push it before the first apply (see terraform/README.md, 'Primer apply')."
 }
 
 variable "frontend_image" {
   type        = string
-  description = "Full container image reference for the frontend service (built and pushed later)."
+  description = "Full Artifact Registry image path for the frontend, e.g. REGION-docker.pkg.dev/PROJECT/url-shortener/frontend:TAG. Build and push it before the first apply (see terraform/README.md, 'Primer apply')."
 }
 
 variable "db_tier" {

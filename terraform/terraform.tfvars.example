@@ -4,10 +4,23 @@
 project_id = "my-project-123"
 region     = "us-central1"
 
-# Container images, built and pushed later (e.g. with Cloud Build) into the
-# Artifact Registry repo this config creates. Example shape:
-#   REGION-docker.pkg.dev/PROJECT/url-shortener/backend:latest
-backend_image  = "us-central1-docker.pkg.dev/my-project-123/url-shortener/backend:latest"
-frontend_image = "us-central1-docker.pkg.dev/my-project-123/url-shortener/frontend:latest"
+# Full Artifact Registry image paths for each service. Shape:
+#   REGION-docker.pkg.dev/PROJECT/url-shortener/SERVICE:TAG
+# The "url-shortener" repo is created by this Terraform (artifact_registry.tf).
+# Build, tag and push the images into it before the first apply, e.g.:
+#
+#   REGION=us-central1
+#   PROJECT=my-project-123
+#   REPO=$REGION-docker.pkg.dev/$PROJECT/url-shortener
+#   gcloud auth configure-docker $REGION-docker.pkg.dev
+#
+#   docker build -t $REPO/backend:v1  app/backend
+#   docker build -t $REPO/frontend:v1 app/frontend
+#   docker push $REPO/backend:v1
+#   docker push $REPO/frontend:v1
+#
+# Then copy the two pushed paths below. See terraform/README.md, "Primer apply".
+backend_image  = "us-central1-docker.pkg.dev/my-project-123/url-shortener/backend:v1"
+frontend_image = "us-central1-docker.pkg.dev/my-project-123/url-shortener/frontend:v1"
 
 db_tier = "db-f1-micro"
