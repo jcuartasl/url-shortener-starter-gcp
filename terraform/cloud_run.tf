@@ -47,26 +47,20 @@ resource "google_secret_manager_secret_iam_member" "frontend_shared_secret" {
 
 # ---------------------------------------------------------------------------
 # Backend service.
-# Off the public internet: ingress is INTERNAL, so Cloud Run blocks all public
-# internet traffic at the network perimeter (before IAM is even evaluated).
-# Only traffic from this project's VPC reaches it, and the frontend egresses
-# into that VPC (Direct VPC egress, see below), so its call travels Google's
-# internal path and is accepted.
-#
-# Why allUsers run.invoker instead of the frontend SA only: the frontend app
-# authenticates to the backend with the SHARED_SECRET header, not a Google ID
-# token (app/frontend/main.py attaches no Authorization bearer token, and we
-# must not change it). A frontend-SA-only run.invoker binding would therefore
-# 403 every real request. Security instead rests on two layers that DO hold:
-# (1) INTERNAL ingress blocks the public internet before IAM, so only VPC
-# traffic arrives; (2) the backend rejects any request without the correct
-# SHARED_SECRET header. See terraform/README.md for the trade-off.
+# Ingress is ALL and the only run.invoker grant is the frontend's service
+# account. Two controls guard it, one platform-level and one app-level; see
+# terraform/README.md for the honest trade-off between them.
 # ---------------------------------------------------------------------------
 resource "google_cloud_run_v2_service" "backend" {
   project  = var.project_id
   name     = "url-shortener-backend"
   location = var.region
-  ingress  = "INGRESS_TRAFFIC_INTERNAL"
+  ingress  = "INGRESS_TRAFFIC_ALL"
+
+  labels = {
+    app  = "url-shortener"
+    role = "backend"
+  }
 
   deletion_protection = false
 
@@ -138,18 +132,16 @@ resource "google_cloud_run_v2_service" "backend" {
   ]
 }
 
-# run.invoker for allUsers. This is NOT public exposure: INTERNAL ingress has
-# already dropped every public-internet request before IAM runs, so "allUsers"
-# here means "any caller that reached the service", i.e. only VPC traffic. It
-# exists so the frontend's token-less calls (SHARED_SECRET header only) are not
-# rejected at the IAM layer. The app-level SHARED_SECRET check is the real
-# authn between the two services.
-resource "google_cloud_run_v2_service_iam_member" "backend_invoker_internal" {
+# Only the frontend's service account may invoke the backend (platform-level
+# control). Note the app sends x-shared-secret but no Google ID token, so this
+# IAM binding does not actually gate the frontend's real calls today; see
+# terraform/README.md for what it does and does not buy.
+resource "google_cloud_run_v2_service_iam_member" "backend_invoker_frontend" {
   project  = var.project_id
   location = google_cloud_run_v2_service.backend.location
   name     = google_cloud_run_v2_service.backend.name
   role     = "roles/run.invoker"
-  member   = "allUsers"
+  member   = "serviceAccount:${google_service_account.frontend.email}"
 }
 
 # ---------------------------------------------------------------------------
@@ -161,6 +153,11 @@ resource "google_cloud_run_v2_service" "frontend" {
   location = var.region
   ingress  = "INGRESS_TRAFFIC_ALL"
 
+  labels = {
+    app  = "url-shortener"
+    role = "frontend"
+  }
+
   deletion_protection = false
 
   template {
@@ -169,18 +166,6 @@ resource "google_cloud_run_v2_service" "frontend" {
     scaling {
       min_instance_count = 0
       max_instance_count = 2
-    }
-
-    # Direct VPC egress: the frontend sends outbound traffic through the VPC so
-    # it can reach the backend's INTERNAL-ingress service over Google's internal
-    # path. ALL_TRAFFIC routes the backend's run.app request through the VPC;
-    # the frontend makes no other outbound calls.
-    vpc_access {
-      egress = "ALL_TRAFFIC"
-      network_interfaces {
-        network    = google_compute_network.main.id
-        subnetwork = google_compute_subnetwork.main.id
-      }
     }
 
     containers {
@@ -206,7 +191,6 @@ resource "google_cloud_run_v2_service" "frontend" {
     google_project_service.enabled,
     google_secret_manager_secret_version.shared_secret,
     google_secret_manager_secret_iam_member.frontend_shared_secret,
-    google_compute_subnetwork.main,
   ]
 }
 

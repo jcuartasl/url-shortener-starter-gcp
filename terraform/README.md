@@ -24,7 +24,6 @@ Plataforma elegida: **Cloud Run** (frontend y backend), **Cloud SQL for PostgreS
 | `sql.tf` | Instancia Postgres 15 `db-f1-micro`, base `shortener`, usuario `shortener`. |
 | `secrets.tf` | Secretos `DB_PASSWORD` y `SHARED_SECRET` (generados, con versión). |
 | `cloud_run.tf` | Los dos servicios Cloud Run, sus cuentas de servicio y permisos. |
-| `network.tf` | VPC y subred privadas para que el frontend alcance al backend interno. |
 | `iam_evaluator.tf` | Los dos roles del evaluador (sección 5). |
 | `outputs.tf` | `frontend_url`, `backend_url`, `sql_instance_connection_name`, `project_id`. |
 
@@ -122,29 +121,27 @@ Los `Dockerfile` de cada servicio ya están en `app/backend/` y `app/frontend/`;
 
 ## Decisiones de diseño
 
-- **Backend no público (opción elegida: ingress interno + Direct VPC egress).** El backend usa
-  `ingress = INGRESS_TRAFFIC_INTERNAL`: Cloud Run bloquea **todo** el tráfico de internet en el perímetro de
-  red, antes incluso de evaluar IAM. Solo llega tráfico desde la VPC del proyecto (`network.tf`). El frontend
-  sale a esa VPC con **Direct VPC egress** (`vpc_access` con `egress = ALL_TRAFFIC`), así su petición a la URL
-  `run.app` del backend viaja por la ruta interna de Google y el ingress interno la acepta.
+- **Backend: IAM + secreto compartido (sin balanceador ni VPC).** El backend usa
+  `ingress = INGRESS_TRAFFIC_ALL` y la **única** concesión de `roles/run.invoker` sobre él es la cuenta de
+  servicio del frontend (no hay `allUsers`). No se despliega balanceador ni red privada. Hay dos controles:
 
-  - **Por qué `allUsers` en `run.invoker` del backend y no solo la SA del frontend.** El frontend se autentica
-    ante el backend con la cabecera `SHARED_SECRET`, **no** con un ID token de Google (`app/frontend/main.py`
-    no adjunta `Authorization: Bearer`, y no podemos modificar el código de la app). Un binding `run.invoker`
-    restringido a la SA del frontend devolvería `403` en cada petición real. La seguridad descansa entonces en
-    dos capas que sí se cumplen: (1) el ingress `INTERNAL` descarta internet antes de IAM, de modo que
-    `allUsers` significa en la práctica "cualquiera que haya llegado por la VPC"; (2) el backend rechaza toda
-    petición sin la cabecera `SHARED_SECRET` correcta.
-  - **Trade-off frente al Internal HTTP(S) Load Balancer.** La opción (a) "pura" del enunciado (NEG serverless
-    + backend service interno + URL map + target proxy + forwarding rule + conector de VPC Access) logra el
-    mismo objetivo —backend fuera de internet, frontend lo alcanza— pero con muchos más recursos. Para una
-    única llamada servicio-a-servicio dentro del mismo proyecto es desproporcionada: Direct VPC egress contra
-    un servicio de ingress interno es el patrón GA recomendado por Google para este caso y deja `BACKEND_URL`
-    como la URL `run.app` del backend sin cambios de código. Elegimos esta variante por eso. El LB interno
-    aportaría valor si hubiese que exponer una IP interna estable, varios backends tras un mismo frontend, o
-    reglas de ruteo/host; aquí no aplica.
+  - **Capa de plataforma (IAM).** `run.invoker` del backend se concede solo a la SA del frontend.
+  - **Capa de aplicación (secreto compartido).** El backend exige la cabecera `x-shared-secret` con el valor
+    de `SHARED_SECRET` y rechaza con `401` cualquier petición sin él (`app/backend/main.py`).
+
+  **Trade-off honesto, importante.** El frontend envía `x-shared-secret` pero **no** adjunta un ID token de
+  Google (`app/frontend/main.py` no pone `Authorization: Bearer`, y no tocamos el código de la app). Con
+  `ingress = ALL`, para que Cloud Run bloquee de verdad las llamadas anónimas de internet en la capa IAM el
+  llamante tendría que presentar ese ID token; como el frontend no lo hace, **el binding `run.invoker` por SI
+  SOLO no frena hoy las llamadas no autenticadas de internet**. Quien realmente rechaza esas llamadas es la
+  comprobación de `SHARED_SECRET` en la aplicación. El binding de IAM queda como control de plataforma
+  correcto y mínimo-privilegio (deja listo el día que el frontend sí mande el ID token), y `SHARED_SECRET` es
+  el control que opera hoy. Hacer que IAM bloquee el tráfico anónimo requeriría que el frontend adjuntara un
+  ID token, lo cual está **fuera de alcance** (implicaría cambiar el código de la app).
 
   El frontend usa `ingress = INGRESS_TRAFFIC_ALL` y concede `run.invoker` a `allUsers`, por lo que es público.
+- **Etiquetas.** Ambos servicios Cloud Run llevan `labels = { app = "url-shortener", role = ... }`
+  (`role = "backend"` y `role = "frontend"`) para identificarlos y filtrarlos.
 - **Conexión a la base de datos.** El backend monta la instancia de Cloud SQL como volumen y usa el socket
   Unix `/cloudsql/CONNECTION_NAME` en `DB_HOST`. La instancia no tiene IP pública.
 - **Secretos.** `DB_PASSWORD` y `SHARED_SECRET` llegan a Cloud Run con `value_source.secret_key_ref`, nunca
