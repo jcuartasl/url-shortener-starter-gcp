@@ -6,7 +6,16 @@ variable "project_id" {
 variable "region" {
   type        = string
   description = "Region for Cloud Run, Cloud SQL and Artifact Registry."
-  default     = "us-central1"
+  default     = "us-east1"
+}
+
+# No resource here consumes a zone: Cloud Run, Cloud SQL and Artifact Registry
+# are all regional and use var.region. This variable is declared for
+# completeness and to document the intended zone; nothing references it today.
+variable "zone" {
+  type        = string
+  description = "Compute zone (us-east1-a). Unused by the current resources, which are all regional; kept for completeness."
+  default     = "us-east1-a"
 }
 
 variable "backend_image" {

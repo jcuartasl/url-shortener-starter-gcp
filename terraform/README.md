@@ -16,7 +16,7 @@ Plataforma elegida: **Cloud Run** (frontend y backend), **Cloud SQL for PostgreS
 | Archivo | Qué hace |
 |---|---|
 | `versions.tf` | Terraform ≥ 1.9 y providers `google`, `google-beta`, `random` fijados. |
-| `backend.tf` | *State* remoto en un bucket de GCS (config parcial: el bucket se pasa en `init`). |
+| `backend.tf` | *State* remoto en el bucket de GCS `bucket-tfstate-url-shortener` (US-EAST1), bloque completo. |
 | `providers.tf` | Configura los providers con `project_id` y `region`. |
 | `variables.tf` | Variables de entrada. Sin valores secretos por defecto. |
 | `apis.tf` | Habilita las APIs necesarias; los recursos usan `depends_on` hacia ellas. |
@@ -37,7 +37,8 @@ Copia `terraform.tfvars.example` a `terraform.tfvars` (ignorado por git) y compl
 | Variable | Obligatoria | Por defecto | Qué es |
 |---|---|---|---|
 | `project_id` | sí | — | ID de tu proyecto de Google Cloud. |
-| `region` | no | `us-central1` | Región de Cloud Run, Cloud SQL y Artifact Registry. |
+| `region` | no | `us-east1` | Región de Cloud Run, Cloud SQL y Artifact Registry. |
+| `zone` | no | `us-east1-a` | Zona de cómputo. Ningún recurso la consume hoy (todo es regional); se declara por completitud. |
 | `backend_image` | sí | — | Imagen del backend (se construye después). |
 | `frontend_image` | sí | — | Imagen del frontend (se construye después). |
 | `db_tier` | no | `db-f1-micro` | Tier de Cloud SQL. |
@@ -57,10 +58,13 @@ gcloud billing projects link MI_PROYECTO --billing-account=XXXXXX-XXXXXX-XXXXXX
 
 # 2. Crear el bucket del state (Terraform no puede crear el bucket que necesita
 #    para arrancar). Debe ser privado; nunca lo hagas público.
-gcloud storage buckets create gs://MI-BUCKET-STATE \
-  --project=MI_PROYECTO --location=us-central1 \
-  --uniform-bucket-level-access
-gcloud storage buckets update gs://MI-BUCKET-STATE --versioning
+#    Ya está creado: bucket-tfstate-url-shortener, location US-EAST1 (regional),
+#    uniform_bucket_level_access=true, public_access_prevention=enforced.
+#    Si lo recreas, usa estos mismos valores:
+gcloud storage buckets create gs://bucket-tfstate-url-shortener \
+  --project=MI_PROYECTO --location=US-EAST1 \
+  --uniform-bucket-level-access --public-access-prevention
+gcloud storage buckets update gs://bucket-tfstate-url-shortener --versioning
 
 # 3. Credenciales para que Terraform actúe en tu nombre.
 gcloud auth application-default login
@@ -68,9 +72,12 @@ gcloud auth application-default login
 
 ## Orden de init y apply
 
+El bucket del state está fijado en `backend.tf` (bloque completo:
+`bucket-tfstate-url-shortener`, prefix `terraform/state`), así que `init` no
+necesita `-backend-config`.
+
 ```text
-# El bucket del state se pasa aquí (backend parcial).
-terraform init -backend-config="bucket=MI-BUCKET-STATE"
+terraform init
 
 terraform plan
 terraform apply
@@ -91,12 +98,12 @@ sube las imágenes (por ejemplo con Cloud Build) y vuelve a aplicar si es necesa
 Terraform, así que las imágenes no pueden existir antes del primer `apply`. Secuencia sin dolor:
 
 ```text
-REGION=us-central1
+REGION=us-east1
 PROJECT=mi-proyecto
 REPO=$REGION-docker.pkg.dev/$PROJECT/url-shortener
 
-# 1. Init con el bucket del state.
-terraform init -backend-config="bucket=MI-BUCKET-STATE"
+# 1. Init (el bucket del state ya está fijado en backend.tf).
+terraform init
 
 # 2. Crea SOLO el repositorio de imágenes (y las APIs de las que depende).
 terraform apply -target=google_artifact_registry_repository.images
@@ -109,8 +116,8 @@ docker push $REPO/backend:v1
 docker push $REPO/frontend:v1
 
 # 4. Copia esas dos rutas en terraform.tfvars:
-#      backend_image  = "us-central1-docker.pkg.dev/mi-proyecto/url-shortener/backend:v1"
-#      frontend_image = "us-central1-docker.pkg.dev/mi-proyecto/url-shortener/frontend:v1"
+#      backend_image  = "us-east1-docker.pkg.dev/mi-proyecto/url-shortener/backend:v1"
+#      frontend_image = "us-east1-docker.pkg.dev/mi-proyecto/url-shortener/frontend:v1"
 
 # 5. Aplica el resto.
 terraform apply
