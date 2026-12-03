@@ -1,5 +1,6 @@
-# Shared secret, generated here and injected into both services. Never written
-# in plaintext in .tf.
+# Secrets for the project. These are used by the backend and frontend services to
+# connect to the database and to each other. The secrets are stored in Secret
+# Manager, and the service accounts are granted access to the secrets they need.
 resource "random_password" "shared_secret" {
   length  = 32
   special = false

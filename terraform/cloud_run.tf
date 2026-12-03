@@ -1,7 +1,8 @@
-# ---------------------------------------------------------------------------
-# Service accounts: one per service, least privilege.
-# Each gets secretAccessor on only the secrets it needs, plus cloudsql.client.
-# ---------------------------------------------------------------------------
+# The backend and frontend services each run in their own Cloud Run service
+# with their own service account. The backend service account needs access to
+# the Cloud SQL instance and the secrets; the frontend service account needs
+# access only to the shared secret. The backend service is private and can be
+# invoked only by the frontend service account; the frontend service is public.
 resource "google_service_account" "backend" {
   project      = var.project_id
   account_id   = "url-shortener-backend"

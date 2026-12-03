@@ -1,7 +1,6 @@
-# Evaluator access: EXACTLY these two roles, nothing else.
-# The rubric checks this precisely, so grant no owner/editor and no
-# secretAccessor. google_project_iam_member is additive and scoped to one
-# (role, member) pair, so these two never pull in extra roles.
+# The evaluator service account is used by Vincent to review the 
+# project. It needs only the viewer role to see the resources and the
+# projectDeleter role to delete the project after the review is done.
 resource "google_project_iam_member" "evaluator_viewer" {
   project = var.project_id
   role    = "roles/viewer"

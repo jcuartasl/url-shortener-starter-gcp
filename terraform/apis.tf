@@ -1,6 +1,5 @@
-# Enable every API the downstream resources need. Newly enabled APIs take a few
-# seconds to propagate, so downstream resources depend_on these to reduce the
-# 403 / IAM_PERMISSION_DENIED race the README warns about.
+# Enabling APIs required for the project. 
+# These are required for the project to function correctly.
 locals {
   required_apis = [
     "run.googleapis.com",

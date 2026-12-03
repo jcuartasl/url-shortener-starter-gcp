@@ -4,8 +4,6 @@ resource "google_sql_database_instance" "postgres" {
   region           = var.region
   database_version = "POSTGRES_15"
 
-  # Smallest instance possible for an exercise: shared-core tier and the
-  # smallest disk. deletion_protection off so the evaluator can destroy it.
   deletion_protection = false
 
   settings {
