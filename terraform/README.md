@@ -128,23 +128,21 @@ Los `Dockerfile` de cada servicio ya están en `app/backend/` y `app/frontend/`;
 
 ## Decisiones de diseño
 
-- **Backend: IAM + secreto compartido (sin balanceador ni VPC).** El backend usa
-  `ingress = INGRESS_TRAFFIC_ALL` y la **única** concesión de `roles/run.invoker` sobre él es la cuenta de
-  servicio del frontend (no hay `allUsers`). No se despliega balanceador ni red privada. Hay dos controles:
+- **Backend: ingress = ALL + `run.invoker = allUsers`, con `SHARED_SECRET` como control efectivo.** El
+  backend usa `ingress = INGRESS_TRAFFIC_ALL` y concede `roles/run.invoker` a `allUsers`, así que es
+  invocable públicamente en la capa de plataforma. No se despliega balanceador ni red privada. El control que
+  realmente protege el backend es el **secreto compartido** a nivel de aplicación: el backend exige la
+  cabecera `x-shared-secret` con el valor de `SHARED_SECRET` (Secret Manager → app) y rechaza con `401`
+  cualquier petición sin él (`app/backend/main.py`).
 
-  - **Capa de plataforma (IAM).** `run.invoker` del backend se concede solo a la SA del frontend.
-  - **Capa de aplicación (secreto compartido).** El backend exige la cabecera `x-shared-secret` con el valor
-    de `SHARED_SECRET` y rechaza con `401` cualquier petición sin él (`app/backend/main.py`).
-
-  **Trade-off honesto, importante.** El frontend envía `x-shared-secret` pero **no** adjunta un ID token de
-  Google (`app/frontend/main.py` no pone `Authorization: Bearer`, y no tocamos el código de la app). Con
-  `ingress = ALL`, para que Cloud Run bloquee de verdad las llamadas anónimas de internet en la capa IAM el
-  llamante tendría que presentar ese ID token; como el frontend no lo hace, **el binding `run.invoker` por SI
-  SOLO no frena hoy las llamadas no autenticadas de internet**. Quien realmente rechaza esas llamadas es la
-  comprobación de `SHARED_SECRET` en la aplicación. El binding de IAM queda como control de plataforma
-  correcto y mínimo-privilegio (deja listo el día que el frontend sí mande el ID token), y `SHARED_SECRET` es
-  el control que opera hoy. Hacer que IAM bloquee el tráfico anónimo requeriría que el frontend adjuntara un
-  ID token, lo cual está **fuera de alcance** (implicaría cambiar el código de la app).
+  **Por qué `allUsers` y no la SA del frontend.** El frontend envía `x-shared-secret` pero **no** adjunta un
+  ID token de Google (`app/frontend/main.py` no pone `Authorization: Bearer`, y no tocamos el código de la
+  app). Con `ingress = ALL` y `run.invoker` restringido solo a la SA del frontend, Cloud Run rechaza en la
+  capa de plataforma toda llamada que no presente ese ID token; como el frontend no lo adjunta, **todas las
+  llamadas frontend→backend devolvían `403` antes de llegar a la app** (incluido `GET /health`). Restringir
+  `run.invoker` a la SA del frontend requeriría que el frontend adjuntara un ID token de Google, lo cual está
+  **fuera de alcance** (implicaría cambiar el código de la app). Por eso `run.invoker = allUsers` y
+  `SHARED_SECRET` es el control reforzado: coincide con cómo el frontend llama realmente al backend.
 
   El frontend usa `ingress = INGRESS_TRAFFIC_ALL` y concede `run.invoker` a `allUsers`, por lo que es público.
 - **Etiquetas.** Ambos servicios Cloud Run llevan `labels = { app = "url-shortener", role = ... }`

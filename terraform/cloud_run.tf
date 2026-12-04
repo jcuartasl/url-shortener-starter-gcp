@@ -1,8 +1,9 @@
 # The backend and frontend services each run in their own Cloud Run service
 # with their own service account. The backend service account needs access to
 # the Cloud SQL instance and the secrets; the frontend service account needs
-# access only to the shared secret. The backend service is private and can be
-# invoked only by the frontend service account; the frontend service is public.
+# access only to the shared secret. Both services are publicly invokable at the
+# platform layer; the backend's real access control is the app-level
+# SHARED_SECRET (it returns 401 without a valid x-shared-secret header).
 resource "google_service_account" "backend" {
   project      = var.project_id
   account_id   = "url-shortener-backend"
@@ -48,9 +49,9 @@ resource "google_secret_manager_secret_iam_member" "frontend_shared_secret" {
 
 # ---------------------------------------------------------------------------
 # Backend service.
-# Ingress is ALL and the only run.invoker grant is the frontend's service
-# account. Two controls guard it, one platform-level and one app-level; see
-# terraform/README.md for the honest trade-off between them.
+# Ingress is ALL and run.invoker is granted to allUsers, so the backend is
+# publicly invokable at the platform layer. The enforced control is the
+# app-level SHARED_SECRET; see terraform/README.md for the honest trade-off.
 # ---------------------------------------------------------------------------
 resource "google_cloud_run_v2_service" "backend" {
   project  = var.project_id
@@ -133,16 +134,18 @@ resource "google_cloud_run_v2_service" "backend" {
   ]
 }
 
-# Only the frontend's service account may invoke the backend (platform-level
-# control). Note the app sends x-shared-secret but no Google ID token, so this
-# IAM binding does not actually gate the frontend's real calls today; see
-# terraform/README.md for what it does and does not buy.
-resource "google_cloud_run_v2_service_iam_member" "backend_invoker_frontend" {
+# The backend is publicly invokable at the platform layer (allUsers). The real
+# access control is the app-level SHARED_SECRET: the backend returns 401 without
+# a valid x-shared-secret header. This matches how the frontend actually calls
+# the backend, which sends x-shared-secret but no Google ID token. Restricting
+# run.invoker to the frontend SA would require the frontend app to attach a
+# Google ID token, which is out of scope; see terraform/README.md.
+resource "google_cloud_run_v2_service_iam_member" "backend_invoker_public" {
   project  = var.project_id
   location = google_cloud_run_v2_service.backend.location
   name     = google_cloud_run_v2_service.backend.name
   role     = "roles/run.invoker"
-  member   = "serviceAccount:${google_service_account.frontend.email}"
+  member   = "allUsers"
 }
 
 # ---------------------------------------------------------------------------
