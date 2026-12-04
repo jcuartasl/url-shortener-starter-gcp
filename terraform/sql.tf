@@ -18,9 +18,13 @@ resource "google_sql_database_instance" "postgres" {
     }
 
     ip_configuration {
-      # No public IP; Cloud Run reaches the instance over the Cloud SQL
-      # connector (Unix socket), not the network.
-      ipv4_enabled = false
+      # Public IP enabled for provisioning/admin. The Cloud SQL API rejects an
+      # instance with no connectivity mode (no public IP, private IP, or PSC).
+      # This does not change how the app connects: the backend still reaches the
+      # instance through the Cloud SQL Unix socket (/cloudsql/<connection_name>)
+      # using the cloudsql.client IAM role and the DB user's Secret Manager
+      # password. No authorized networks are opened.
+      ipv4_enabled = true
     }
   }
 
