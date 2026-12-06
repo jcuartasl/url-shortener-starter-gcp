@@ -126,6 +126,43 @@ terraform apply
 Los `Dockerfile` de cada servicio ya están en `app/backend/` y `app/frontend/`; ambos usan
 `python:3.11-slim` y arrancan con `uvicorn main:app --host 0.0.0.0 --port $PORT`.
 
+## Imágenes desde GitHub Actions (Workload Identity Federation)
+
+El pipeline (`.github/workflows/ci.yml`) construye ambas imágenes en cada ejecución y, **solo en pushes a
+`main`**, las sube a Artifact Registry con la etiqueta del commit (`:SHA`) y `:latest`. **No despliega**:
+para llevar una imagen nueva a Cloud Run se sigue haciendo `terraform apply` a mano con la ruta nueva.
+
+El runner no tiene navegador, así que no puede usar `gcloud auth login` ni `configure-docker`. En su lugar,
+`github_ci.tf` crea un *pool* de Workload Identity, un proveedor OIDC limitado a este repositorio y la cuenta
+de servicio `github-ci`, que solo tiene `roles/artifactregistry.writer` sobre el repositorio `url-shortener`.
+GitHub intercambia su token OIDC por un token temporal de Google: **no existe ninguna llave JSON**.
+
+Configuración, una sola vez:
+
+```text
+# 1. Crear los recursos (después de un apply normal, o junto con él).
+terraform apply
+
+# 2. Leer los dos valores que necesita GitHub.
+terraform output github_workload_identity_provider
+terraform output github_ci_service_account
+
+# 3. En GitHub: Settings → Secrets and variables → Actions → pestaña *Variables*, crear:
+#      GCP_WIF_PROVIDER        = valor de github_workload_identity_provider
+#      GCP_CI_SERVICE_ACCOUNT  = valor de github_ci_service_account
+#    (No son secretos: identifican recursos, no dan acceso por sí solos.)
+```
+
+Para desplegar una imagen que el pipeline ya subió:
+
+```text
+terraform apply -var="backend_image=us-east1-docker.pkg.dev/url-shortener-sen/url-shortener/backend:<SHA>"
+```
+
+Si el repositorio cambia de dueño o nombre, ajusta la variable `github_repository`. Un *pool* o proveedor
+borrado queda reservado 30 días: tras un `terraform destroy`, volver a aplicar en ese plazo puede fallar con
+`409 already exists`.
+
 ## Decisiones de diseño
 
 - **Backend: ingress = ALL + `run.invoker = allUsers`, con `SHARED_SECRET` como control efectivo.** El

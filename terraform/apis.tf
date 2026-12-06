@@ -8,6 +8,8 @@ locals {
     "artifactregistry.googleapis.com",
     "cloudbuild.googleapis.com",
     "iam.googleapis.com",
+    "iamcredentials.googleapis.com",
+    "sts.googleapis.com",
     "compute.googleapis.com",
     "servicenetworking.googleapis.com",
   ]

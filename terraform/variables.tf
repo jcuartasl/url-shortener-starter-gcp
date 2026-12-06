@@ -48,3 +48,9 @@ variable "evaluator_member" {
   description = "IAM member for the course evaluator (must stay exactly this account)."
   default     = "user:vdrestrepot@unal.edu.co"
 }
+
+variable "github_repository" {
+  type        = string
+  description = "GitHub repository (owner/name) allowed to push images through Workload Identity Federation."
+  default     = "jcuartasl/url-shortener-starter-gcp"
+}
