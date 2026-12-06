@@ -1,5 +1,5 @@
 # Completa este archivo y déjalo en la raíz de tu repositorio.
 # El autocalificador lo lee para encontrar tu despliegue.
 
-project_id: ""      # ID del proyecto de Google Cloud donde lo desplegaste
-frontend_url: ""    # URL pública del frontend (la que abre una persona en el navegador)
+project_id: "url-shortener-sen"      # ID del proyecto de Google Cloud donde lo desplegaste
+frontend_url: "https://url-shortener-frontend-pa37honlmq-ue.a.run.app"    # URL pública del frontend (la que abre una persona en el navegador)
