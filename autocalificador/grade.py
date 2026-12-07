@@ -285,6 +285,8 @@ def check_secretos_repo(repo_dir):
             continue
         if "tests" in p.parts or p.name == "conftest.py":
             continue  # valores ficticios de pruebas
+        if "autocalificador" in p.parts:
+            continue  # the grading tool itself carries the seeded trap values; do not flag them
         try:
             txt = p.read_text(encoding="utf-8", errors="ignore")
         except OSError:
