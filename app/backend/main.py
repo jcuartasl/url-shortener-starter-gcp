@@ -1,6 +1,7 @@
 import os
 import secrets
 import string
+#para hacer push unicamente
 
 import psycopg2
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException
